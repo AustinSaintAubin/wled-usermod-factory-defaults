@@ -16,7 +16,7 @@
 // removed) and every file is stored raw-deflated where that helps; see
 // tools/embed_defaults.py and the readme.
 
-#define FACTORY_DEFAULTS_VERSION "1.0.1"  // keep in sync with library.json (CI-checked)
+#define FACTORY_DEFAULTS_VERSION "1.0.2"  // keep in sync with library.json (CI-checked)
 
 #if FD_USES_DEFLATE
   // miniz's inflater is in the ESP32 / ESP32-S3 ROM. The build only emits deflated
@@ -165,6 +165,19 @@ class FactoryDefaultsUsermod : public Usermod {
       return WLED_FS.exists(path);
     }
 
+    // Free filesystem space, asked of LittleFS directly: WLED's own counters changed between
+    // versions (globals fsBytesUsed/fsBytesTotal in 16.x, getFsBytesUsed()/... in 17).
+    static size_t fsFreeBytes() {
+    #ifdef ARDUINO_ARCH_ESP32
+      const size_t total = WLED_FS.totalBytes(), used = WLED_FS.usedBytes();
+    #else
+      FSInfo fsi;
+      WLED_FS.info(fsi);
+      const size_t total = fsi.totalBytes, used = fsi.usedBytes;
+    #endif
+      return total > used ? total - used : 0;
+    }
+
     static void entryAt(unsigned i, FdFile &e, char (&path)[64]) {
       memcpy_P(&e, &FD_FILES[i], sizeof(e));
       strncpy_P(path, e.path, sizeof(path) - 1);
@@ -183,8 +196,7 @@ class FactoryDefaultsUsermod : public Usermod {
         entryAt(i, e, path);
         if (!skipEntry(e, path, keepPresets)) need += (e.rawLen + FS_BLOCK - 1) / FS_BLOCK * FS_BLOCK;
       }
-      updateFSInfo();
-      const size_t freeBytes = fsBytesTotal > fsBytesUsed ? fsBytesTotal - fsBytesUsed : 0;
+      const size_t freeBytes = fsFreeBytes();
       DEBUG_PRINTF_P(PSTR("FactoryDefaults: %u files, need ~%u bytes, %u free, heap %u\n"),
                      (unsigned)FD_FILE_COUNT, (unsigned)need, (unsigned)freeBytes, (unsigned)getFreeHeapSize());
       if (freeBytes < need) return ST_NO_SPACE;
