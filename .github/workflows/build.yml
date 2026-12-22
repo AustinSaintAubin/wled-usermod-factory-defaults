@@ -1,0 +1,104 @@
+name: build
+
+# Builds this out-of-tree usermod into WLED so API drift (WLED changing its usermod
+# interface) is caught early, both with a snapshot embedded and with none configured.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Embed-script tests
+        run: python3 tools/test_embed_defaults.py
+      - name: Check version sync (.cpp vs library.json)
+        run: |
+          cpp_ver=$(grep -oP '#define FACTORY_DEFAULTS_VERSION "\K[^"]+' usermod_factory_defaults.cpp)
+          json_ver=$(python3 -c "import json; print(json.load(open('library.json'))['version'])")
+          echo "cpp=$cpp_ver library.json=$json_ver"
+          test "$cpp_ver" = "$json_ver"
+
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # WLED main (catches drift) and the latest release tag; bump the tag on new releases.
+        wled_ref: [main, v16.0.1]
+        variant: [snapshot, empty]
+    steps:
+      - name: Checkout usermod
+        uses: actions/checkout@v4
+        with:
+          # Folder name must match the library.json name so PlatformIO registers it
+          # as "wled-usermod-factory-defaults" (recognized via the wled- prefix).
+          path: wled-usermod-factory-defaults
+
+      - name: Checkout WLED (${{ matrix.wled_ref }})
+        uses: actions/checkout@v4
+        with:
+          repository: wled/WLED
+          ref: ${{ matrix.wled_ref }}
+          path: wled
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ matrix.wled_ref }}-${{ hashFiles('wled-usermod-factory-defaults/library.json') }}
+          restore-keys: pio-${{ matrix.wled_ref }}-
+
+      - name: Install PlatformIO
+        run: pip install -U platformio
+
+      - name: Configure WLED to include this usermod
+        env:
+          FIX: ${{ github.workspace }}/wled-usermod-factory-defaults/tools/fixtures
+        run: |
+          # [wled_idf] resolves to esp32_idf_V5 on WLED main (17.x) and esp32_idf_V4 on 16.x:
+          # PlatformIO searches the last extends target first and skips missing sections.
+          cat > wled/platformio_override.ini <<EOF
+          [wled_compat_defaults]
+          lib_ignore =
+          [wled_idf]
+          extends = wled_compat_defaults, esp32_idf_V4, esp32_idf_V5
+          [env:factory_defaults_ci]
+          extends = env:esp32dev
+          custom_usermods = symlink://${{ github.workspace }}/wled-usermod-factory-defaults
+          build_flags = \${common.build_flags} \${wled_idf.build_flags}
+            -DARDUINO_USB_CDC_ON_BOOT=0
+          EOF
+          if [ "${{ matrix.variant }}" = "snapshot" ]; then
+            printf 'custom_factory_defaults_cfg = %s/cfg.json\ncustom_factory_defaults_presets = %s/presets.json\ncustom_factory_defaults_archive = %s/archive\ncustom_factory_defaults_strip =\n  if.ntp.tz\n' "$FIX" "$FIX" "$FIX" >> wled/platformio_override.ini
+          fi
+          cat wled/platformio_override.ini
+
+      - name: Build
+        run: |
+          cd wled
+          pio run -e factory_defaults_ci 2>&1 | tee build.log
+          grep -q "wled-usermod-factory-defaults" .pio/build/factory_defaults_ci/firmware.map
+          if [ "${{ matrix.variant }}" = "snapshot" ]; then
+            grep -q "stripped: id.mdns" build.log
+            grep -q "KB filesystem (" build.log   # size report found the partition table
+            H=.pio/build/factory_defaults_ci/factory_defaults/factory_defaults.generated.h
+            grep -q "#define FD_HAS_CFG 1" $H
+            grep -q "#define FD_EXTRA_COUNT 2" $H
+            grep -q "#define FD_USES_DEFLATE 1" $H
+          else
+            grep -q "nothing embedded" build.log
+          fi

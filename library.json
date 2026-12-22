@@ -1,0 +1,12 @@
+{
+  "name": "wled-usermod-factory-defaults",
+  "version": "1.0.0",
+  "license": "MIT",
+  "description": "Restores an embedded WLED snapshot (cfg.json, presets.json and an archive of other files such as GIFs, stored compressed) on the first boot after a fresh flash or factory reset, with WiFi, location and per-device keys stripped at build time.",
+  "repository": { "type": "git", "url": "https://github.com/AustinSaintAubin/wled-usermod-factory-defaults.git" },
+  "authors": [
+    { "name": "Austin St. Aubin", "email": "austinsaintaubin@gmail.com", "maintainer": true }
+  ],
+  "keywords": "wled, usermod, factory reset, defaults, backup, restore, presets, config",
+  "build": { "libArchive": false, "extraScript": "tools/embed_defaults.py" }
+}
