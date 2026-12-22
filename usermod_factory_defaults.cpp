@@ -16,7 +16,7 @@
 // removed) and every file is stored raw-deflated where that helps; see
 // tools/embed_defaults.py and the readme.
 
-#define FACTORY_DEFAULTS_VERSION "1.0.0"  // keep in sync with library.json (CI-checked)
+#define FACTORY_DEFAULTS_VERSION "1.0.1"  // keep in sync with library.json (CI-checked)
 
 #if FD_USES_DEFLATE
   // miniz's inflater is in the ESP32 / ESP32-S3 ROM. The build only emits deflated
