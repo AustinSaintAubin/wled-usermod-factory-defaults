@@ -10,7 +10,7 @@ archive of other files such as GIFs) at build time and unpacks it on the first b
 fresh flash or factory reset, then restarts once. Firmware: `usermod_factory_defaults.cpp`.
 Build-time cleaning, compression, size report and embedding: `tools/embed_defaults.py`
 (library.json `extraScript`). MIT licensed. Sibling repos:
-`wled-usermod-word-clock-fx-16x16`, `wled-usermod-auto-brightness`.
+`wled-usermod-wordclock-fx`, `wled-usermod-auto-brightness`.
 
 ## Key identifiers — DO NOT rename
 
